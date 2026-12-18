@@ -1,5 +1,7 @@
 # Suyori TMDB Metadata & Catalog Plugin
 
+> **Status:** Pre-alpha plugin — paused pending Milestone 1. Verified against loopback mocks only; anime filtering in search/catalogs, `release_year` on multi-search, and `Retry-After` rate-limit parsing are tracked for post-Milestone 1. See [issue #1](https://github.com/suyori-project/plugin-metadata-tmdb/issues/1) and the [Suyori Roadmap](https://github.com/orgs/suyori-project/projects/1).
+
 Official The Movie Database (TMDB) metadata and discovery catalog plugin for [Suyori](https://github.com/suyori-project), licensed under `AGPL-3.0-or-later`.
 
 `suyori-plugin-metadata-tmdb` translates TMDB REST API v3 responses into Suyori's `MetadataPluginService` and `CatalogPluginService` ConnectRPC contracts strictly for the non-anime `Show` and `Movie` domains.
