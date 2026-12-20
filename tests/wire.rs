@@ -1,5 +1,7 @@
 //! Connect JSON over TCP with a separately launched plugin and a provider fixture server.
 
+#[path = "wire/airing.rs"]
+mod airing;
 #[path = "wire/host.rs"]
 mod host;
 #[path = "wire/provider.rs"]
@@ -288,11 +290,15 @@ async fn standalone_wire_protocol_outage_and_restart() {
     search(&host).await;
     discovery(&host).await;
     detail_and_deletions(&host).await;
+    airing::published_examples(&host).await;
+    airing::scheduled_and_tba(&host).await;
     recovery(&host, &provider).await;
     drop(host);
     let restarted = Host::start(&provider.base).await;
     restarted.health(HEALTHY).await;
     discovery(&restarted).await;
+    airing::published_examples(&restarted).await;
+    airing::scheduled_and_tba(&restarted).await;
     drop(restarted);
     task.abort();
 }

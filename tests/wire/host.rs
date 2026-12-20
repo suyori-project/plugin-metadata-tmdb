@@ -10,9 +10,14 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 use tokio::time::sleep;
 
+struct Container {
+    engine: &'static str,
+    name: String,
+}
+
 pub struct Host {
     process: Child,
-    name: Option<String>,
+    container: Option<Container>,
     _secret: NamedTempFile,
     base: String,
     client: reqwest::Client,
@@ -24,7 +29,7 @@ impl Host {
         let listen = listener.local_addr().expect("bound address");
         let secret = NamedTempFile::new().expect("temporary fixture file");
         std::fs::write(secret.path(), "fixture-only\n").expect("fixture credential");
-        let mut name = None;
+        let mut container = None;
         let mut cmd = if let Ok(image) = std::env::var("TMDB_TEST_IMAGE") {
             // Run the same assertions against the distroless image. The non-root
             // user only sees this generated test fixture, mounted read-only.
@@ -36,7 +41,12 @@ impl Host {
             }
             assert!(!image.starts_with('-') && !image.is_empty());
             let instance = format!("tmdb-test-{}-{}", std::process::id(), listen.port());
-            let mut cmd = Command::new("podman");
+            let engine = match std::env::var("TMDB_TEST_ENGINE").as_deref() {
+                Ok("docker") => "docker",
+                Ok("podman") | Err(_) => "podman",
+                _ => panic!("expected docker or podman"),
+            };
+            let mut cmd = Command::new(engine);
             cmd.args([
                 "run",
                 "--rm",
@@ -59,7 +69,10 @@ impl Host {
                 &format!("SUYORI_LISTEN_ADDR={listen}"),
                 &image,
             ]);
-            name = Some(instance);
+            container = Some(Container {
+                engine,
+                name: instance,
+            });
             cmd
         } else {
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_suyori-plugin-metadata-tmdb"));
@@ -80,7 +93,7 @@ impl Host {
             .expect("launch standalone host");
         let mut host = Self {
             process,
-            name,
+            container,
             _secret: secret,
             base: format!("http://{listen}"),
             client: reqwest::Client::builder()
@@ -153,9 +166,9 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        if let Some(name) = &self.name {
-            let _ = Command::new("podman")
-                .args(["stop", "--time=2", name])
+        if let Some(container) = &self.container {
+            let _ = Command::new(container.engine)
+                .args(["stop", "--time=2", &container.name])
                 .stdout(Stdio::null())
                 .status();
         } else {

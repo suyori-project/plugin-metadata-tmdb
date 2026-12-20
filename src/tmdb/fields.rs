@@ -32,7 +32,7 @@ pub(super) fn collect_artwork(
     image_base: &str,
     poster_path: Option<&str>,
     backdrop_path: Option<&str>,
-) -> Vec<Artwork> {
+) -> (Vec<Artwork>, Option<String>) {
     let mut artwork = Vec::new();
     if let Some(url) = resolve_image_url(image_base, poster_path) {
         artwork.push(Artwork {
@@ -43,21 +43,22 @@ pub(super) fn collect_artwork(
             ..Default::default()
         });
     }
-    if let Some(url) = resolve_image_url(image_base, backdrop_path) {
+    let backdrop_url = resolve_image_url(image_base, backdrop_path);
+    if let Some(url) = &backdrop_url {
         artwork.push(Artwork {
             kind: "backdrop".to_owned(),
-            url,
+            url: url.clone(),
             language: String::new(),
             source_plugin_id: PLUGIN_ID.to_owned(),
             ..Default::default()
         });
     }
-    artwork
+    (artwork, backdrop_url)
 }
 
 pub(super) fn resolve_image_url(image_base: &str, raw_path: Option<&str>) -> Option<String> {
     let trimmed = raw_path?.trim();
-    if trimmed.is_empty() {
+    if trimmed.trim_matches('/').is_empty() {
         return None;
     }
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
@@ -175,10 +176,20 @@ pub(super) fn parse_year_prefix(date: &str) -> Option<u32> {
 
 pub(super) fn parse_iso_date(raw: &str) -> Option<Timestamp> {
     let trimmed = raw.trim();
+    // A TMDB calendar date needs a complete YYYY-MM-DD value.
     let mut parts = trimmed.split('-');
-    let year: i32 = parts.next()?.parse().ok()?;
-    let month_num: u8 = parts.next()?.parse().ok()?;
-    let day: u8 = parts.next()?.parse().ok()?;
+    let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some()
+        || (year.len(), month.len(), day.len()) != (4, 2, 2)
+        || ![year, month, day]
+            .iter()
+            .all(|s| s.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let year = year.parse::<i32>().ok().filter(|y| *y > 0)?;
+    let month_num: u8 = month.parse().ok()?;
+    let day: u8 = day.parse().ok()?;
     let month = Month::try_from(month_num).ok()?;
     let date = Date::from_calendar_date(year, month, day).ok()?;
     let dt = date.midnight().assume_utc();
@@ -187,4 +198,45 @@ pub(super) fn parse_iso_date(raw: &str) -> Option<Timestamp> {
         nanos: 0,
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_dates_are_midnight_utc_and_unscheduled_values_stay_absent() {
+        let leap_day = parse_iso_date(" 2024-02-29 ").expect("calendar date");
+        assert_eq!((leap_day.seconds, leap_day.nanos), (1_709_164_800, 0));
+        for unknown in [
+            "",
+            "TBA",
+            "2024",
+            "0000-01-01",
+            "2023-02-29",
+            "2024-00-00",
+            "2024-01-1",
+            "2024-01-01-extra",
+            "2024-01-01T12:00:00Z",
+        ] {
+            assert!(parse_iso_date(unknown).is_none(), "{unknown}");
+        }
+    }
+
+    #[test]
+    fn image_base_and_optional_artwork_agree() {
+        let base = "https://images.example.org/w780/";
+        let (art, backdrop) = collect_artwork(base, Some("/poster.jpg"), Some(" backdrop.jpg "));
+        assert_eq!(
+            backdrop.as_deref(),
+            Some("https://images.example.org/w780/backdrop.jpg")
+        );
+        assert_eq!(art[1].url, backdrop.expect("dedicated backdrop"));
+        for missing in [None, Some(" "), Some("/")] {
+            let (art, backdrop) = collect_artwork(base, Some("/poster.jpg"), missing);
+            assert_eq!(art.len(), 1);
+            assert!(backdrop.is_none());
+            assert!(resolve_image_url(base, missing).is_none());
+        }
+    }
 }

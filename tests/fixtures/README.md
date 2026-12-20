@@ -11,6 +11,6 @@ Each key identifies a path after `/3/`. Values come from the first JSON example 
 | `trending/movie/{time_window}` | 0, 2 |
 | `tv/{series_id}/recommendations` | 0, 1 |
 
-The series projection includes season 1 and the season projection includes episodes 1 and 2. Configuration retains the secure image base. Unused fields, including synopses, were removed.
+The movie and series projections retain poster and backdrop paths. Multi-search retains backdrop paths. The series projection contains season summaries for seasons 1 and 8, the finale in `last_episode_to_air`, and a null `next_episode_to_air`. The published season 1 example supplies episodes 1 and 2 with their still paths and air dates. Configuration retains the secure image base. Unused fields, including synopses, were removed.
 
-These are provider-published examples. The tests also construct explicit boundary cases in Rust. Credentialed live requests are outside this fixture suite.
+The [test provider](../wire/provider.rs) assembles the season 8 endpoint from the published season summary and finale, using the same response shape as season 1. Show IDs 40000 through 40005 are synthetic cases for scheduled or unannounced episodes, malformed dates, missing artwork, and mismatched series IDs. The tests use no live TMDB credentials.

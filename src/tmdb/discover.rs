@@ -304,7 +304,7 @@ fn map_search_item(
     let release_year = date_str.and_then(parse_year_prefix);
     let started_at = date_str.and_then(parse_iso_date);
 
-    let artwork = collect_artwork(
+    let (artwork, backdrop_url) = collect_artwork(
         image_base,
         item.poster_path.as_deref(),
         item.backdrop_path.as_deref(),
@@ -329,6 +329,7 @@ fn map_search_item(
         ended_at: MessageField::none(),
         community_score: item.vote_average,
         artwork,
+        backdrop_url,
         is_adult: item.adult.unwrap_or(false),
         ..Default::default()
     }
