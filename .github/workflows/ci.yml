@@ -12,3 +12,20 @@ jobs:
 
   hygiene:
     uses: suyori-project/.github/.github/workflows/reusable-public-hygiene.yml@main
+
+  container:
+    name: Container conformance
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      TMDB_TEST_IMAGE: suyori-tmdb-test:${{ github.run_id }}-${{ github.run_attempt }}
+      TMDB_TEST_ENGINE: docker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the release image
+        run: docker build --tag "$TMDB_TEST_IMAGE" .
+      - name: Verify the service over ConnectRPC
+        run: cargo test --locked --test wire

@@ -91,7 +91,7 @@ pub(super) fn map_movie_details(
 
     let studios = dedup_names(movie.production_companies.iter().map(|c| c.name.as_str()));
 
-    let artwork = collect_artwork(
+    let (artwork, backdrop_url) = collect_artwork(
         image_base,
         movie.poster_path.as_deref(),
         movie.backdrop_path.as_deref(),
@@ -119,6 +119,7 @@ pub(super) fn map_movie_details(
         studios,
         community_score: movie.vote_average,
         artwork,
+        backdrop_url,
         relations: Vec::new(),
         is_adult: movie.adult.unwrap_or(false),
         ..Default::default()
@@ -185,6 +186,15 @@ pub(super) fn map_tv_details(
     let started_at = tv.first_air_date.as_deref().and_then(parse_iso_date);
     let ended_at = tv.last_air_date.as_deref().and_then(parse_iso_date);
 
+    let next = tv
+        .next_episode_to_air
+        .as_ref()
+        .filter(|episode| episode.show_id.is_none_or(|id| id == tv.id));
+    let next_airing_episode = next.and_then(|ep| ep.episode_number).filter(|n| *n > 0);
+    let next_airing_at = next
+        .and_then(|ep| ep.air_date.as_deref())
+        .and_then(parse_iso_date);
+
     let runtime_minutes = tv
         .episode_run_time
         .first()
@@ -217,7 +227,7 @@ pub(super) fn map_tv_details(
             .map(|c| c.name.as_str()),
     );
 
-    let artwork = collect_artwork(
+    let (artwork, backdrop_url) = collect_artwork(
         image_base,
         tv.poster_path.as_deref(),
         tv.backdrop_path.as_deref(),
@@ -238,12 +248,15 @@ pub(super) fn map_tv_details(
             .map(MessageField::some)
             .unwrap_or_else(MessageField::none),
         total_episodes: tv.number_of_episodes,
+        next_airing_episode,
+        next_airing_at: next_airing_at.into(),
         runtime_seconds: runtime_minutes.map(|m| m.saturating_mul(60)),
         genres,
         tags,
         studios,
         community_score: tv.vote_average,
         artwork,
+        backdrop_url,
         relations: Vec::new(),
         is_adult: tv.adult.unwrap_or(false),
         ..Default::default()
@@ -272,10 +285,11 @@ pub(super) fn map_episode_node(
     let aired_at = ep.air_date.as_deref().and_then(parse_iso_date);
 
     let mut artwork = Vec::new();
-    if let Some(url) = resolve_image_url(image_base, ep.still_path.as_deref()) {
+    let still_url = resolve_image_url(image_base, ep.still_path.as_deref());
+    if let Some(url) = &still_url {
         artwork.push(Artwork {
             kind: "still".to_owned(),
-            url,
+            url: url.clone(),
             language: String::new(),
             source_plugin_id: PLUGIN_ID.to_owned(),
             ..Default::default()
@@ -300,9 +314,8 @@ pub(super) fn map_episode_node(
         }),
         titles,
         synopses,
-        aired_at: aired_at
-            .map(MessageField::some)
-            .unwrap_or_else(MessageField::none),
+        still_url,
+        aired_at: aired_at.into(),
         runtime_seconds: ep.runtime.map(|m| m.saturating_mul(60)),
         artwork,
         ..Default::default()

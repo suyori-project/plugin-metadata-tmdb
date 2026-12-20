@@ -108,6 +108,39 @@ async fn route(
         "/3/tv/1399/season/1" if param("language") == "de-DE" => {
             examples["tv/{series_id}/season/{season_number}"].clone()
         }
+        "/3/tv/1399/season/8" if param("language") == "de-DE" => {
+            // Project the provider's season 8 and finale into its season endpoint shape.
+            let show = &examples["tv/{series_id}"];
+            let mut season = show["seasons"][1].clone();
+            season["episodes"] = json!([show["last_episode_to_air"]]);
+            season
+        }
+        "/3/tv/40000" => json!({
+            "id":40000,"status":"Returning Series","seasons":[{"season_number":2}],
+            "next_episode_to_air":{"show_id":40000,"season_number":2,
+                "episode_number":1,"air_date":"2036-02-29"}
+        }),
+        "/3/tv/40000/season/2" => json!({
+            "season_number":2,"episodes":[
+                {"id":101,"season_number":2,"episode_number":1,"air_date":"2036-02-29","still_path":null},
+                {"id":102,"season_number":2,"episode_number":2,"air_date":null,"still_path":"/preview.jpg"},
+                {"id":103,"season_number":2,"episode_number":3,"air_date":"","still_path":" "},
+                {"id":104,"season_number":2,"episode_number":4},
+                {"id":105,"season_number":2,"episode_number":5,"air_date":"2037-02-29"}
+            ]
+        }),
+        "/3/tv/40001" => json!({"id":40001,"backdrop_path":null,
+            "next_episode_to_air":{"episode_number":2,"air_date":null}}),
+        "/3/tv/40002" => json!({"id":40002,"backdrop_path":"",
+            "next_episode_to_air":{"air_date":"2037-03-01"}}),
+        "/3/tv/40003" => json!({"id":40003,
+            "next_episode_to_air":{"episode_number":0,"air_date":"2037-03-01-extra"}}),
+        "/3/tv/40004" => json!({"id":40004,
+            "next_episode_to_air":{"show_id":40000,"episode_number":1,"air_date":"2036-02-29"}}),
+        "/3/tv/40005" => json!({"id":40005,"seasons":[{"season_number":2}]}),
+        "/3/tv/40005/season/2" => json!({"season_number":2,"episodes":[
+            {"id":101,"show_id":40000,"season_number":2,"episode_number":1,"air_date":"2036-02-29"}
+        ]}),
         "/3/movie/11" => examples["movie/{movie_id}"].clone(),
         "/3/tv/114478" => {
             json!({"id":114478, "original_language":"ja", "genres":[{"id":16,"name":"Animación"}]})

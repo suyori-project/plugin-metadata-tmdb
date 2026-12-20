@@ -202,13 +202,13 @@ pub async fn fetch_episodes_metadata(
             Err(err) => return Err(err),
         };
         if season.season_number != season_num
-            || season
-                .episodes
-                .iter()
-                .any(|e| e.season_number.is_some_and(|n| n != season_num))
+            || season.episodes.iter().any(|e| {
+                e.season_number.is_some_and(|n| n != season_num)
+                    || e.show_id.is_some_and(|id| id != tmdb_id)
+            })
         {
             return Err(TmdbError::Upstream(
-                "TMDB returned a different season".into(),
+                "TMDB returned a different series or season".into(),
             ));
         }
         let fallback_season = season_num;

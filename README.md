@@ -25,6 +25,12 @@ Anime requests are rejected. The plugin filters animated records with Japanese o
 
 During a [provider rate limit](https://developer.themoviedb.org/docs/rate-limiting), `GetRateLimitStatus` reports the reset time when available. The plugin honors both seconds and HTTP dates in `Retry-After`.
 
+## Artwork and air dates
+
+Movie and show metadata include `backdrop_url` when TMDB supplies a backdrop. Episodes expose `still_url` for their own image. The same URLs remain in the artwork list. Relative paths use the configured image base.
+
+Show details report the upcoming episode number within its season and its air date independently. An announced number can appear before a date is available. TMDB calendar dates map to midnight UTC, including scheduled future episodes. Missing or invalid dates leave the timestamp unset.
+
 ## Verification
 
 Run `cargo test --workspace --locked` to exercise the compiled service over loopback. To run the same test against a local Linux container, use rootless Podman with host networking.
@@ -33,6 +39,8 @@ Run `cargo test --workspace --locked` to exercise the compiled service over loop
 podman build -t localhost/tmdb-test .
 TMDB_TEST_IMAGE=localhost/tmdb-test cargo test --locked --test wire
 ```
+
+For Docker on Linux, build with `docker build` and set `TMDB_TEST_ENGINE=docker` alongside `TMDB_TEST_IMAGE`. The test launches the release image twice against a local provider fixture and checks metadata, discovery, failure recovery and restart behavior.
 
 ## Credits
 

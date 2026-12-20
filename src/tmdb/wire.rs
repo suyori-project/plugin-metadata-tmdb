@@ -108,8 +108,10 @@ pub(super) struct TmdbSeasonSummary {
 
 #[derive(Debug, Deserialize)]
 pub(super) struct TmdbEpisodeSummary {
-    #[serde(default)]
     pub(super) runtime: Option<u32>,
+    pub(super) show_id: Option<u64>,
+    pub(super) episode_number: Option<u32>,
+    pub(super) air_date: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +139,8 @@ pub(super) struct TmdbTvDetails {
     pub(super) episode_run_time: Vec<u32>,
     #[serde(default)]
     pub(super) last_episode_to_air: Option<TmdbEpisodeSummary>,
+    #[serde(default)]
+    pub(super) next_episode_to_air: Option<TmdbEpisodeSummary>,
     #[serde(default)]
     pub(super) vote_average: Option<f32>,
     #[serde(default)]
@@ -171,6 +175,8 @@ pub(super) struct TmdbSeasonDetails {
 #[derive(Debug, Deserialize)]
 pub(super) struct TmdbEpisodeNode {
     pub(super) id: u64,
+    #[serde(default)]
+    pub(super) show_id: Option<u64>,
     #[serde(default)]
     pub(super) name: Option<String>,
     #[serde(default)]
