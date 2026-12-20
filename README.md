@@ -1,39 +1,41 @@
-# Suyori TMDB Metadata & Catalog Plugin
+# Suyori TMDB metadata and discovery
 
-> **Status:** Pre-alpha plugin — paused pending Milestone 1. Verified against loopback mocks only; anime filtering in search/catalogs, `release_year` on multi-search, and `Retry-After` rate-limit parsing are tracked for post-Milestone 1. See [issue #1](https://github.com/suyori-project/plugin-metadata-tmdb/issues/1) and the [Suyori Roadmap](https://github.com/orgs/suyori-project/projects/1).
+This [Suyori](https://github.com/suyori-project) plugin provides movie and TV show metadata, episodes, discovery catalogs, and recommendations using [TMDB API v3](https://developer.themoviedb.org/). It is licensed under `AGPL-3.0-or-later`.
 
-Official The Movie Database (TMDB) metadata and discovery catalog plugin for [Suyori](https://github.com/suyori-project), licensed under `AGPL-3.0-or-later`.
-
-`suyori-plugin-metadata-tmdb` translates TMDB REST API v3 responses into Suyori's `MetadataPluginService` and `CatalogPluginService` ConnectRPC contracts strictly for the non-anime `Show` and `Movie` domains.
-
-## Capabilities
-
-- **Non-Anime Movie & Show Metadata**: Fetches localized titles, synopses, release dates, runtimes, genres, keywords, production companies and broadcast networks, poster and backdrop artwork URLs, and cross-provider external IDs (`tmdb`, `imdb`, `tvdb`).
-- **Season & Episode Metadata**: Fetches episodic air dates, runtimes, titles, synopses, and still imagery from TMDB `/tv/{id}/season/{season_number}` (supporting both specific seasons and full series season enumeration).
-- **Discovery Catalogs**: Exposes `tmdb_trending_movies`, `tmdb_trending_shows`, `tmdb_popular_movies`, and `tmdb_popular_shows`.
-- **Strict Domain Separation**: Explicitly rejects `MEDIA_DOMAIN_ANIME` requests; anime metadata is handled exclusively by dedicated anime metadata plugins.
+Pre-alpha. The tests use [provider-published examples](tests/fixtures/) and a controlled HTTP server. They do not require a TMDB account. See [issue #1](https://github.com/suyori-project/plugin-metadata-tmdb/issues/1) for integration status.
 
 ## Configuration
 
-| Environment Variable | Required | Description |
+Mount your [TMDB credential](https://developer.themoviedb.org/docs/authentication-application) as a read-only file. Set `TMDB_API_KEY_FILE` to its absolute file URI, such as `file:///run/secrets/tmdb`. The standalone service refuses to start without a credential.
+
+| Optional variable | Default | Purpose |
 | --- | --- | --- |
-| `SUYORI_LISTEN_ADDR` | No | Listen address (default `0.0.0.0:8081`) |
-| `TMDB_API_BASE` | No | TMDB REST API base URL (default `https://api.themoviedb.org/3`) |
-| `TMDB_IMAGE_BASE` | No | Base URL prefix for TMDB poster/backdrop/still paths (default `https://image.tmdb.org/t/p/original`) |
-| `TMDB_API_KEY_FILE` | Yes (production) | `file://` path to a TMDB v4 Read Access Token (Bearer) or v3 API key |
-| `TMDB_AUTH_MODE` | No | Authentication mode: `auto` (default), `bearer`, or `api_key` |
-| `TMDB_LANGUAGE` | No | Default BCP-47 language code for upstream requests (default `en-US`) |
-| `TMDB_TIMEOUT_MS` | No | Outbound HTTP request timeout in milliseconds (default `10000`) |
+| `SUYORI_LISTEN_ADDR` | `0.0.0.0:8081` | Listen address for ConnectRPC and `/healthz` |
+| `TMDB_AUTH_MODE` | `auto` | Select `bearer` for a read access token or `api_key` for a v3 key |
+| `TMDB_LANGUAGE` | `en-US` | Default language for upstream requests |
+| `TMDB_TIMEOUT_MS` | `10000` | Timeout per request in milliseconds |
+| `TMDB_API_BASE` | `https://api.themoviedb.org/3` | API base |
+| `TMDB_IMAGE_BASE` | `https://image.tmdb.org/t/p/original` | Artwork base |
 
-## Documentation & Contracts
+## Discovery
 
-- Operator setup and deployment guides: [`suyori-project/docs`](https://github.com/suyori-project/docs)
-- Wire contracts (`MetadataPluginService`, `CatalogPluginService`): [`suyori-project/contracts`](https://github.com/suyori-project/contracts)
+Use `tmdb_trending_movies`, `tmdb_trending_shows`, `tmdb_popular_movies`, or `tmdb_popular_shows` for a catalog. Recommendations take one seed with a matching Movie or Show domain. The plugin sends the seed's resolved TMDB ID to the provider. It does not send profile history.
 
-## Building and Testing
+Anime requests are rejected. The plugin filters animated records with Japanese original language or Japanese origin, and excludes detail records tagged as anime. Missing or incorrect provider tags can affect classification. [Multi-search](https://developer.themoviedb.org/reference/search-multi) uses the movie release date or first TV air date to check the requested year. Continue with the returned page token even if a page contains no matching items.
 
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
+During a [provider rate limit](https://developer.themoviedb.org/docs/rate-limiting), `GetRateLimitStatus` reports the reset time when available. The plugin honors both seconds and HTTP dates in `Retry-After`.
+
+## Verification
+
+Run `cargo test --workspace --locked` to exercise the compiled service over loopback. To run the same test against a local Linux container, use rootless Podman with host networking.
+
+```sh
+podman build -t localhost/tmdb-test .
+TMDB_TEST_IMAGE=localhost/tmdb-test cargo test --locked --test wire
 ```
+
+## Credits
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+See [TMDB attribution requirements](https://developer.themoviedb.org/docs/faq), [Suyori wire contracts](https://github.com/suyori-project/contracts), and [contribution guidelines](https://github.com/suyori-project/.github/blob/main/CONTRIBUTING.md).
