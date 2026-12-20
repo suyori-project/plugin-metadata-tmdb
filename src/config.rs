@@ -3,10 +3,12 @@
 use std::env;
 use std::time::Duration;
 
-use suyori_contracts::buffa_types::google::protobuf::{Struct, value::Kind};
-use suyori_plugin_sdk::{ConfigValidation, SecretString, read_secret_file};
+mod validation;
+use suyori_plugin_sdk::{SecretString, read_secret_file};
 use thiserror::Error;
 use url::Url;
+pub use validation::validate_declarative_config;
+use validation::validate_http_url;
 
 /// Default TMDB REST API v3 base URL.
 pub const DEFAULT_TMDB_API_BASE: &str = "https://api.themoviedb.org/3";
@@ -145,14 +147,36 @@ impl TmdbConfig {
         self
     }
 
-    /// Load a TMDB API key or Bearer token from a `file://` URI or local path.
+    /// Load a TMDB API key or Bearer token from an absolute file URI.
     pub fn with_api_key_file(mut self, uri_or_path: &str) -> Result<Self, TmdbConfigError> {
+        if !uri_or_path.starts_with("file:///") {
+            return Err(TmdbConfigError::InvalidValue {
+                field: ENV_TMDB_API_KEY_FILE,
+                reason: "expected an absolute file:/// secret reference".into(),
+            });
+        }
         let key = read_secret_file(uri_or_path).map_err(|source| TmdbConfigError::SecretRead {
             field: ENV_TMDB_API_KEY_FILE,
             source,
         })?;
         self.api_key = Some(key);
+        self.require_api_key()?;
         Ok(self)
+    }
+
+    /// Reject a missing or empty credential before serving requests.
+    pub fn require_api_key(&self) -> Result<(), TmdbConfigError> {
+        if self
+            .api_key
+            .as_ref()
+            .is_none_or(|v| v.expose().trim().is_empty())
+        {
+            return Err(TmdbConfigError::InvalidValue {
+                field: ENV_TMDB_API_KEY_FILE,
+                reason: "a mounted TMDB API credential is required".into(),
+            });
+        }
+        Ok(())
     }
 
     /// Override the authentication mode (`Auto`, `Bearer`, or `ApiKey`).
@@ -245,101 +269,6 @@ impl TmdbConfig {
     }
 }
 
-/// Validate declarative configuration passed via `PluginService::ValidateConfig`.
-pub fn validate_declarative_config(
-    active: &TmdbConfig,
-    override_cfg: Option<&Struct>,
-) -> ConfigValidation {
-    let mut validation = ConfigValidation::ok();
-
-    if let Err(err) = active.validate() {
-        validation = validation.with_error(err.to_string());
-    }
-
-    if active.api_key.is_none() {
-        validation = validation.with_warning(
-            "TMDB_API_KEY_FILE is not configured; live api.themoviedb.org requests require credentials",
-        );
-    }
-
-    let Some(cfg) = override_cfg else {
-        return validation;
-    };
-
-    if let Some(val) = cfg.fields.get("api_base") {
-        match &val.kind {
-            Some(Kind::StringValue(raw)) => {
-                if let Err(err) = validate_http_url(raw, ENV_TMDB_API_BASE) {
-                    validation = validation.with_error(err.to_string());
-                }
-            }
-            _ => {
-                validation = validation.with_error("api_base must be a string");
-            }
-        }
-    }
-
-    if let Some(val) = cfg.fields.get("image_base") {
-        match &val.kind {
-            Some(Kind::StringValue(raw)) => {
-                if let Err(err) = validate_http_url(raw, ENV_TMDB_IMAGE_BASE) {
-                    validation = validation.with_error(err.to_string());
-                }
-            }
-            _ => {
-                validation = validation.with_error("image_base must be a string");
-            }
-        }
-    }
-
-    if let Some(val) = cfg.fields.get("auth_mode") {
-        match &val.kind {
-            Some(Kind::StringValue(raw)) => {
-                if let Err(err) = TmdbAuthMode::parse(raw) {
-                    validation = validation.with_error(err.to_string());
-                }
-            }
-            _ => {
-                validation = validation.with_error("auth_mode must be a string");
-            }
-        }
-    }
-
-    if let Some(val) = cfg.fields.get("timeout_ms") {
-        match &val.kind {
-            Some(Kind::NumberValue(ms)) if ms.is_finite() && *ms > 0.0 => {}
-            _ => {
-                validation = validation.with_error("timeout_ms must be a positive number");
-            }
-        }
-    }
-
-    validation
-}
-
-fn validate_http_url(raw: &str, field: &'static str) -> Result<Url, TmdbConfigError> {
-    let parsed = Url::parse(raw).map_err(|err| TmdbConfigError::InvalidUrl {
-        field,
-        reason: err.to_string(),
-    })?;
-    match parsed.scheme() {
-        "http" | "https" => {}
-        other => {
-            return Err(TmdbConfigError::InvalidUrl {
-                field,
-                reason: format!("unsupported scheme `{other}`"),
-            });
-        }
-    }
-    if parsed.host_str().is_none() {
-        return Err(TmdbConfigError::InvalidUrl {
-            field,
-            reason: "URL must contain a host".into(),
-        });
-    }
-    Ok(parsed)
-}
-
 fn non_empty_env(key: &str) -> Option<String> {
     env::var(key)
         .ok()
@@ -372,6 +301,23 @@ mod tests {
         let debug_str = format!("{cfg:?}");
         assert!(!debug_str.contains("super-sensitive-tmdb-credential"));
         assert!(debug_str.contains("REDACTED"));
+    }
+
+    #[test]
+    fn credentials_only_come_from_mounted_files() {
+        assert!(TmdbConfig::default().require_api_key().is_err());
+        assert!(
+            TmdbConfig::default()
+                .with_api_key_file("relative/path")
+                .is_err()
+        );
+        for url in [
+            "https://example.invalid/api?key=data",
+            "https://user@example.invalid",
+            "https://example.invalid/#url",
+        ] {
+            assert!(TmdbConfig::default().with_api_base(url).validate().is_err());
+        }
     }
 
     #[test]

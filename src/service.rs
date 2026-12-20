@@ -1,7 +1,10 @@
 //! ConnectRPC `PluginLifecycle`, `MetadataPluginService`, and `CatalogPluginService`
 //! implementations for TMDB (non-anime Shows and Movies).
 
-use std::collections::HashMap;
+mod discovery;
+mod page;
+
+use page::Cursor;
 use std::sync::Arc;
 
 use suyori_contracts::CONTRACT_VERSION;
@@ -10,14 +13,13 @@ use suyori_contracts::buffa_types::google::protobuf::Struct;
 use suyori_contracts::connectrpc::{
     ConnectError, Encodable, RequestContext, Response, ServiceRequest, ServiceResult,
 };
-use suyori_contracts::suyori::common::v1::{MediaDomain, PageRequest, PageResponse};
+use suyori_contracts::suyori::common::v1::MediaDomain;
 use suyori_contracts::suyori::plugin::v1::{
-    BatchGetMediaMetadataRequest, BatchGetMediaMetadataResponse, CatalogDescriptor,
-    CatalogPluginService, FetchCatalogRequest, FetchCatalogResponse, GetEpisodesMetadataRequest,
+    BatchGetMediaMetadataRequest, BatchGetMediaMetadataResponse, GetEpisodesMetadataRequest,
     GetEpisodesMetadataResponse, GetMediaMetadataRequest, GetMediaMetadataResponse,
-    GetMetadataCapabilitiesRequest, GetMetadataCapabilitiesResponse, ListCatalogDefinitionsRequest,
-    ListCatalogDefinitionsResponse, MetadataCapabilities, MetadataPluginService, PluginCategory,
-    PluginManifest, RateLimitBucket, SearchMediaMetadataRequest, SearchMediaMetadataResponse,
+    GetMetadataCapabilitiesRequest, GetMetadataCapabilitiesResponse, MetadataCapabilities,
+    MetadataPluginService, PluginCategory, PluginManifest, RateLimitBucket,
+    SearchMediaMetadataRequest, SearchMediaMetadataResponse,
 };
 use suyori_plugin_sdk::{ConfigValidation, HealthReport, ManifestBuilder, PluginLifecycle};
 use tokio::sync::RwLock;
@@ -61,14 +63,20 @@ impl TmdbMetadataPlugin {
     /// Construct a new [`TmdbMetadataPlugin`] from declarative configuration.
     pub fn new(config: TmdbConfig) -> Self {
         let manifest = build_manifest(&config);
-        let http = reqwest::Client::builder()
-            .timeout(config.request_timeout)
-            .user_agent(format!(
-                "suyori-plugin-metadata-tmdb/{}",
-                env!("CARGO_PKG_VERSION")
-            ))
-            .build()
-            .map_err(|err| format!("failed to construct HTTP client: {err}"));
+        let http = config
+            .validate()
+            .map_err(|err| err.to_string())
+            .and_then(|_| {
+                reqwest::Client::builder()
+                    .timeout(config.request_timeout)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .user_agent(format!(
+                        "suyori-plugin-metadata-tmdb/{}",
+                        env!("CARGO_PKG_VERSION")
+                    ))
+                    .build()
+                    .map_err(|err| format!("failed to construct HTTP client: {err}"))
+            });
 
         Self {
             inner: Arc::new(TmdbMetadataInner {
@@ -250,94 +258,18 @@ impl MetadataPluginService for TmdbMetadataPlugin {
     ) -> ServiceResult<impl Encodable<SearchMediaMetadataResponse> + Send + use<'a>> {
         let req = request.to_owned_message();
         let domain = validate_search_domain(req.domain)?;
-        let page_num = parse_tmdb_page(req.page.as_option())?;
+        let cursor = Cursor::parse(req.page.as_option())?;
 
         let ctx = self.request_context()?;
         let (items, page_meta) =
-            tmdb::search_media(&ctx, domain, &req.query, req.release_year, page_num)
+            tmdb::search_media(&ctx, domain, &req.query, req.release_year, cursor.page)
                 .await
                 .map_err(map_tmdb_error)?;
 
+        let (items, page) = cursor.apply(items, page_meta)?;
         Ok(Response::new(SearchMediaMetadataResponse {
             items,
-            page: MessageField::some(PageResponse {
-                next_page_token: page_meta.next_page_token,
-                total_size: page_meta.total_size,
-                ..Default::default()
-            }),
-            ..Default::default()
-        }))
-    }
-}
-
-impl CatalogPluginService for TmdbMetadataPlugin {
-    async fn list_catalog_definitions<'a>(
-        &'a self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, ListCatalogDefinitionsRequest>,
-    ) -> ServiceResult<impl Encodable<ListCatalogDefinitionsResponse> + Send + use<'a>> {
-        let catalogs = vec![
-            CatalogDescriptor {
-                catalog_id: CATALOG_TRENDING_MOVIES.to_owned(),
-                title: "Trending Movies".to_owned(),
-                domain: EnumValue::from(MediaDomain::MEDIA_DOMAIN_MOVIE),
-                filter_keys: vec!["time_window".to_owned(), "language".to_owned()],
-                recommended_ttl_seconds: 1800,
-                ..Default::default()
-            },
-            CatalogDescriptor {
-                catalog_id: CATALOG_TRENDING_SHOWS.to_owned(),
-                title: "Trending Shows".to_owned(),
-                domain: EnumValue::from(MediaDomain::MEDIA_DOMAIN_SHOW),
-                filter_keys: vec!["time_window".to_owned(), "language".to_owned()],
-                recommended_ttl_seconds: 1800,
-                ..Default::default()
-            },
-            CatalogDescriptor {
-                catalog_id: CATALOG_POPULAR_MOVIES.to_owned(),
-                title: "Popular Movies".to_owned(),
-                domain: EnumValue::from(MediaDomain::MEDIA_DOMAIN_MOVIE),
-                filter_keys: vec!["region".to_owned(), "language".to_owned()],
-                recommended_ttl_seconds: 3600,
-                ..Default::default()
-            },
-            CatalogDescriptor {
-                catalog_id: CATALOG_POPULAR_SHOWS.to_owned(),
-                title: "Popular Shows".to_owned(),
-                domain: EnumValue::from(MediaDomain::MEDIA_DOMAIN_SHOW),
-                filter_keys: vec!["language".to_owned()],
-                recommended_ttl_seconds: 3600,
-                ..Default::default()
-            },
-        ];
-
-        Ok(Response::new(ListCatalogDefinitionsResponse {
-            catalogs,
-            ..Default::default()
-        }))
-    }
-
-    async fn fetch_catalog<'a>(
-        &'a self,
-        _ctx: RequestContext,
-        request: ServiceRequest<'_, FetchCatalogRequest>,
-    ) -> ServiceResult<impl Encodable<FetchCatalogResponse> + Send + use<'a>> {
-        let req = request.to_owned_message();
-        let page_num = parse_tmdb_page(req.page.as_option())?;
-        let filters: HashMap<String, String> = req.filters.into_iter().collect();
-
-        let ctx = self.request_context()?;
-        let (entries, page_meta) = tmdb::fetch_catalog(&ctx, &req.catalog_id, &filters, page_num)
-            .await
-            .map_err(map_tmdb_error)?;
-
-        Ok(Response::new(FetchCatalogResponse {
-            entries,
-            page: MessageField::some(PageResponse {
-                next_page_token: page_meta.next_page_token,
-                total_size: page_meta.total_size,
-                ..Default::default()
-            }),
+            page: MessageField::some(page),
             ..Default::default()
         }))
     }
@@ -352,6 +284,7 @@ fn build_manifest(config: &TmdbConfig) -> PluginManifest {
     )
     .category(PluginCategory::PLUGIN_CATEGORY_METADATA)
     .category(PluginCategory::PLUGIN_CATEGORY_CATALOG)
+    .category(PluginCategory::PLUGIN_CATEGORY_RECOMMENDATION)
     .domain(MediaDomain::MEDIA_DOMAIN_SHOW)
     .domain(MediaDomain::MEDIA_DOMAIN_MOVIE)
     .supports_batching(true);
@@ -369,6 +302,7 @@ fn build_manifest(config: &TmdbConfig) -> PluginManifest {
         categories: vec![
             EnumValue::from(PluginCategory::PLUGIN_CATEGORY_METADATA),
             EnumValue::from(PluginCategory::PLUGIN_CATEGORY_CATALOG),
+            EnumValue::from(PluginCategory::PLUGIN_CATEGORY_RECOMMENDATION),
         ],
         supported_domains: vec![
             EnumValue::from(MediaDomain::MEDIA_DOMAIN_SHOW),
@@ -421,19 +355,6 @@ fn validate_search_domain(domain: EnumValue<MediaDomain>) -> Result<MediaDomain,
         )),
         EnumValue::Unknown(_) => Err(ConnectError::invalid_argument("unknown media domain")),
     }
-}
-
-fn parse_tmdb_page(page: Option<&PageRequest>) -> Result<u32, ConnectError> {
-    let Some(req) = page else {
-        return Ok(1);
-    };
-    if req.page_token.trim().is_empty() {
-        return Ok(1);
-    }
-    let parsed: u32 = req.page_token.trim().parse().map_err(|_| {
-        ConnectError::invalid_argument(format!("invalid page_token `{}`", req.page_token))
-    })?;
-    Ok(parsed.max(1))
 }
 
 fn map_tmdb_error(err: TmdbError) -> ConnectError {
