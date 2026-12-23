@@ -131,6 +131,10 @@ async fn discovery(host: &Host) {
         )
         .await;
     assert_eq!(caps["capabilities"]["supportsSeedMedia"], true);
+    assert_eq!(
+        caps["capabilities"]["supportedSeedIdProviders"],
+        json!(["tmdb"])
+    );
     for (domain, n, expected) in [
         (SHOW, 1399, ["1396", "1402"]),
         (MOVIE, 11, ["934433", "502356"]),
@@ -186,6 +190,10 @@ async fn detail_and_deletions(host: &Host) {
     assert_eq!(
         r["episodes"][0]["episodeRef"]["externalIds"][0]["value"],
         "63056"
+    );
+    assert_eq!(
+        r["episodes"][0]["episodeRef"]["externalIds"][0]["globallyUniqueEpisodeId"],
+        true
     );
     assert_eq!(r["episodes"][1]["episodeRef"]["episodeNumber"], 2);
     for seed in [
@@ -269,6 +277,7 @@ async fn standalone_wire_protocol_outage_and_restart() {
         caps["capabilities"]["supportedDomains"],
         json!([SHOW, MOVIE])
     );
+    assert_eq!(caps["capabilities"]["nativeIdProvider"], "tmdb");
     let calls = provider.requests();
     host.error(
         DETAIL,

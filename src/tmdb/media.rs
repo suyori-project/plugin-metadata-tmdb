@@ -30,13 +30,8 @@ pub(super) fn map_movie_details(
         .or(movie.imdb_id.as_deref())
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    if let Some(imdb) = imdb_id {
-        external_ids.push(make_external_id(
-            IMDB_PROVIDER,
-            domain,
-            imdb.to_owned(),
-            0.95,
-        ));
+    if let Some(imdb) = imdb_id.and_then(normalize_imdb_id) {
+        external_ids.push(make_external_id(IMDB_PROVIDER, domain, imdb, 0.95));
     }
 
     if let Some(tvdb_id) = movie.external_ids.as_ref().and_then(|e| e.tvdb_id) {
@@ -140,18 +135,8 @@ pub(super) fn map_tv_details(
     )];
 
     if let Some(ext) = &tv.external_ids {
-        if let Some(imdb) = ext
-            .imdb_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            external_ids.push(make_external_id(
-                IMDB_PROVIDER,
-                domain,
-                imdb.to_owned(),
-                0.95,
-            ));
+        if let Some(imdb) = ext.imdb_id.as_deref().and_then(normalize_imdb_id) {
+            external_ids.push(make_external_id(IMDB_PROVIDER, domain, imdb, 0.95));
         }
         if let Some(tvdb_id) = ext.tvdb_id {
             external_ids.push(make_external_id(
@@ -296,20 +281,35 @@ pub(super) fn map_episode_node(
         });
     }
 
+    let mut external_ids = vec![make_episode_external_id(
+        TMDB_PROVIDER,
+        MediaDomain::MEDIA_DOMAIN_SHOW,
+        ep.id.to_string(),
+        1.0,
+    )];
+    if let Some(imdb) = ep
+        .external_ids
+        .as_ref()
+        .and_then(|ext| ext.imdb_id.as_deref())
+        .and_then(normalize_imdb_id)
+    {
+        external_ids.push(make_episode_external_id(
+            IMDB_PROVIDER,
+            MediaDomain::MEDIA_DOMAIN_SHOW,
+            imdb,
+            0.95,
+        ));
+    }
+
     EpisodeMetadata {
         episode_ref: MessageField::some(EpisodeRef {
             canonical_episode_id: String::new(),
             canonical_media_id: String::new(),
             kind: EnumValue::from(kind),
             season_number: Some(season_number),
-            episode_number: ep.episode_number,
+            episode_number: Some(ep.episode_number),
             absolute_number: None,
-            external_ids: vec![make_external_id(
-                TMDB_PROVIDER,
-                MediaDomain::MEDIA_DOMAIN_SHOW,
-                ep.id.to_string(),
-                1.0,
-            )],
+            external_ids,
             ..Default::default()
         }),
         titles,
