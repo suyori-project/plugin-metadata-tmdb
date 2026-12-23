@@ -103,6 +103,7 @@ impl RecommendationPluginService for TmdbMetadataPlugin {
                 ],
                 supports_seed_media: true,
                 supports_profile_history: false,
+                supported_seed_id_providers: vec![tmdb::TMDB_PROVIDER.to_owned()],
                 ..Default::default()
             }),
             ..Default::default()

@@ -229,6 +229,7 @@ async fn capabilities() {
         ]
     );
     assert_eq!(caps.supported_id_providers, vec!["tmdb", "imdb", "tvdb"]);
+    assert_eq!(caps.native_id_provider, "tmdb");
     assert!(caps.supports_episodes);
     assert!(caps.supports_artwork);
     assert!(caps.supports_search);

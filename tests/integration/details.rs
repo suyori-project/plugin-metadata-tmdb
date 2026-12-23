@@ -181,7 +181,13 @@ async fn metadata_and_episodes() {
     let ep1 = &season_one.episodes[0];
     let ep1_ref = ep1.episode_ref.as_option().expect("ep1 ref");
     assert_eq!(ep1_ref.season_number, Some(1));
-    assert_eq!(ep1_ref.episode_number, 1);
+    assert_eq!(ep1_ref.episode_number, Some(1));
+    assert!(
+        ep1_ref
+            .external_ids
+            .iter()
+            .any(|e| e.provider == "tmdb" && e.globally_unique_episode_id)
+    );
     assert_eq!(
         ep1_ref.kind,
         EnumValue::from(EpisodeKind::EPISODE_KIND_REGULAR)

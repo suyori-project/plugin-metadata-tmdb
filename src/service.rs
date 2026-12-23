@@ -155,6 +155,7 @@ impl MetadataPluginService for TmdbMetadataPlugin {
             supports_artwork: true,
             supports_search: true,
             max_batch_size: MAX_BATCH_SIZE,
+            native_id_provider: TMDB_PROVIDER.to_owned(),
             ..Default::default()
         };
 

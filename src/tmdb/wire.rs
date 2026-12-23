@@ -191,6 +191,8 @@ pub(super) struct TmdbEpisodeNode {
     pub(super) runtime: Option<u32>,
     #[serde(default)]
     pub(super) still_path: Option<String>,
+    #[serde(default)]
+    pub(super) external_ids: Option<TmdbExternalIds>,
 }
 
 #[derive(Debug, Deserialize)]

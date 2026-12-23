@@ -28,6 +28,24 @@ pub(super) fn make_external_id(
     }
 }
 
+pub(super) fn make_episode_external_id(
+    provider: &str,
+    domain: MediaDomain,
+    value: String,
+    confidence: f32,
+) -> ExternalId {
+    ExternalId {
+        globally_unique_episode_id: true,
+        ..make_external_id(provider, domain, value, confidence)
+    }
+}
+
+pub(super) fn normalize_imdb_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let digits = trimmed.strip_prefix("tt")?;
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(trimmed)
+}
+
 pub(super) fn collect_artwork(
     image_base: &str,
     poster_path: Option<&str>,
@@ -232,11 +250,29 @@ mod tests {
             Some("https://images.example.org/w780/backdrop.jpg")
         );
         assert_eq!(art[1].url, backdrop.expect("dedicated backdrop"));
-        for missing in [None, Some(" "), Some("/")] {
-            let (art, backdrop) = collect_artwork(base, Some("/poster.jpg"), missing);
+        for invalid in [None, Some(" "), Some("/")] {
+            let (art, backdrop) = collect_artwork(base, Some("/poster.jpg"), invalid);
             assert_eq!(art.len(), 1);
             assert!(backdrop.is_none());
-            assert!(resolve_image_url(base, missing).is_none());
+            assert!(resolve_image_url(base, invalid).is_none());
         }
+    }
+
+    #[test]
+    fn episode_external_ids_normalize_imdb_and_mark_global_scope() {
+        let ep_tmdb = make_episode_external_id(
+            "tmdb",
+            MediaDomain::MEDIA_DOMAIN_SHOW,
+            "63056".to_owned(),
+            1.0,
+        );
+        assert!(ep_tmdb.globally_unique_episode_id);
+        assert_eq!(
+            normalize_imdb_id(" TT0959621 ").as_deref(),
+            Some("tt0959621")
+        );
+        assert_eq!(normalize_imdb_id("0959621"), None);
+        assert_eq!(normalize_imdb_id("tt"), None);
+        assert_eq!(normalize_imdb_id("ttabc"), None);
     }
 }
